@@ -9,3 +9,17 @@
 .is-checked .dot {
   transform: translateX(100%);
 }
+
+.portfolio-link {
+  background-color: #fce7f3; /* pink-100 */
+  color: #831843; /* pink-800 */
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  text-decoration: none;
+  font-weight: 600;
+  transition: background-color 0.2s;
+}
+
+.portfolio-link:hover {
+  background-color: #fbcfe8; /* pink-200 */
+}
