@@ -85,6 +85,7 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
           key={paramDef.id}
           id={paramDef.id}
           label={paramDef.name}
+          description={paramDef.description}
           value={localParameters[paramDef.id]} // localParameters を使用
           min={paramDef.min}
           max={paramDef.max}

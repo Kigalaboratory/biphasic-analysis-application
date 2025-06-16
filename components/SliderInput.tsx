@@ -1,9 +1,12 @@
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 
 interface SliderInputProps {
   id: string;
   label: string;
+  description: string;
   value: number;
   min: number;
   max: number;
@@ -14,12 +17,24 @@ interface SliderInputProps {
 export const SliderInput: React.FC<SliderInputProps> = ({
   id,
   label,
+  description,
   value,
   min,
   max,
   step,
   onChange,
 }) => {
+  const labelRef = useRef<HTMLLabelElement>(null);
+
+  useEffect(() => {
+    if (labelRef.current) {
+      katex.render(label, labelRef.current, {
+        throwOnError: false,
+        displayMode: false,
+      });
+    }
+  }, [label]);
+
   const handleSliderChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     onChange(parseFloat(event.target.value));
   };
@@ -36,9 +51,13 @@ export const SliderInput: React.FC<SliderInputProps> = ({
 
   return (
     <div className="mb-4">
-      <label htmlFor={id} className="block text-sm font-medium text-gray-300 mb-1">
-        {label}: <span className="text-teal-400 font-semibold">{value.toFixed(step.toString().includes('.') ? step.toString().split('.')[1].length : 2)}</span>
-      </label>
+      <div className="flex items-center justify-between mb-1">
+        <div className="flex items-center">
+          <label htmlFor={id} ref={labelRef} className="block text-sm font-medium text-gray-300"></label>
+          <span className="text-gray-400 ml-2">({description})</span>
+        </div>
+        <span className="text-teal-400 font-semibold">{value.toFixed(step.toString().includes('.') ? step.toString().split('.')[1].length : 2)}</span>
+      </div>
       <div className="flex items-center space-x-3">
         <input
           type="range"

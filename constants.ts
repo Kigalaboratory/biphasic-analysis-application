@@ -2,16 +2,16 @@
 import type { Parameter, ParametersState, PlotDomain, OdeConfig } from './types';
 
 export const PARAMETER_DEFINITIONS: Parameter[] = [
-  { id: 'alphaX', name: 'αx (Max Gen. Rate X)', min: 0, max: 100, step: 1, initialValue: 50 },
-  { id: 'alphaY', name: 'αy (Max Gen. Rate Y)', min: 0, max: 100, step: 1, initialValue: 50 },
-  { id: 'Kdx', name: 'Kdx (Dissoc. Const. X)', min: 0.1, max: 100, step: 0.1, initialValue: 30 },
-  { id: 'Kdy', name: 'Kdy (Dissoc. Const. Y)', min: 0.1, max: 100, step: 0.1, initialValue: 30 },
-  { id: 'nx', name: 'nx (Hill Coeff. X)', min: 1, max: 10, step: 0.1, initialValue: 8 },
-  { id: 'ny', name: 'ny (Hill Coeff. Y)', min: 1, max: 10, step: 0.1, initialValue: 8 },
-  { id: 'dx', name: 'dx (Degrad. Rate X)', min: 0, max: 5, step: 0.1, initialValue: 1 },
-  { id: 'dy', name: 'dy (Degrad. Rate Y)', min: 0, max: 5, step: 0.1, initialValue: 1 },
-  { id: 'Ix', name: 'Ix (Basal Input X)', min: 0, max: 100, step: 0.1, initialValue: 0 },
-  { id: 'Iy', name: 'Iy (Basal Input Y)', min: 0, max: 100, step: 0.1, initialValue: 0 },
+  { id: 'alphaX', name: '\\alpha_x', description: 'Max Gen. Rate X', min: 0, max: 100, step: 1, initialValue: 50 },
+  { id: 'alphaY', name: '\\alpha_y', description: 'Max Gen. Rate Y', min: 0, max: 100, step: 1, initialValue: 50 },
+  { id: 'Kdx', name: 'K_{dx}', description: 'Dissoc. Const. X', min: 0.1, max: 100, step: 0.1, initialValue: 30 },
+  { id: 'Kdy', name: 'K_{dy}', description: 'Dissoc. Const. Y', min: 0.1, max: 100, step: 0.1, initialValue: 30 },
+  { id: 'nx', name: 'n_x', description: 'Hill Coeff. X', min: 1, max: 10, step: 0.1, initialValue: 8 },
+  { id: 'ny', name: 'n_y', description: 'Hill Coeff. Y', min: 1, max: 10, step: 0.1, initialValue: 8 },
+  { id: 'dx', name: 'd_x', description: 'Degrad. Rate X', min: 0, max: 5, step: 0.1, initialValue: 1 },
+  { id: 'dy', name: 'd_y', description: 'Degrad. Rate Y', min: 0, max: 5, step: 0.1, initialValue: 1 },
+  { id: 'Ix', name: 'I_x', description: 'Basal Input X', min: 0, max: 100, step: 0.1, initialValue: 0 },
+  { id: 'Iy', name: 'I_y', description: 'Basal Input Y', min: 0, max: 100, step: 0.1, initialValue: 0 },
 ];
 
 export const INITIAL_PARAMETERS: ParametersState = PARAMETER_DEFINITIONS.reduce(

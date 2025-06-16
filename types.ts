@@ -2,6 +2,7 @@
 export interface Parameter {
   id: keyof ParametersState;
   name: string;
+  description: string;
   min: number;
   max: number;
   step: number;
