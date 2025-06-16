@@ -108,7 +108,7 @@ const App: React.FC = () => {
     <div className="flex flex-col h-screen bg-gray-900 text-gray-100 font-sans">
       <header className="bg-gray-800 p-4 shadow-lg">
         <div className="flex items-center justify-center flex-wrap">
-          <h1 className="text-3xl font-bold text-teal-400">Biphasic System Analyzer</h1>
+          <h1 className="text-3xl font-bold text-teal-400">Phaseplane System Analyzer</h1>
           <div className="flex text-gray-300 text-xl mt-2 ml-4 space-x-4">
             <div ref={formulaRef1}></div>
             <div ref={formulaRef2}></div>
