@@ -53,12 +53,58 @@ const rk4Solver = (
   return results;
 };
 
+// Box-Muller transform for standard normal random variables
+const boxMullerRandom = (): number => {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+};
+
+// Euler-Maruyama SDE Solver
+const eulerMaruyamaSolver = (
+  initial: TrajectoryPoint,
+  params: ParametersState,
+  tMax: number,
+  dt: number,
+  noiseIntensity: number
+): TimePoint[] => {
+  const P = params;
+  let x = initial.x;
+  let y = initial.y;
+  let t = 0;
+  const results: TimePoint[] = [{ t, x, y }];
+
+  while (t < tMax) {
+    const [dxdt, dydt] = odeModel(x, y, P);
+    
+    const dWx = boxMullerRandom();
+    const dWy = boxMullerRandom();
+
+    x += dxdt * dt + noiseIntensity * Math.sqrt(dt) * dWx;
+    y += dydt * dt + noiseIntensity * Math.sqrt(dt) * dWy;
+    t += dt;
+
+    x = Math.max(0, x);
+    y = Math.max(0, y);
+
+    results.push({ t, x, y });
+    if (t + dt > tMax && t < tMax) {
+      dt = tMax - t; 
+    }
+  }
+  return results;
+};
+
 interface OdeSolverProps {
   parameters: ParametersState;
   plotDomain: PlotDomain;
   odeConfig: OdeConfig;
   trajectoryStartPoint: TrajectoryPoint | null;
   updateTrigger?: number; // 新しいプロップとして追加
+  isFluctuationMode?: boolean; // 追加
+  noiseIntensity?: number; // 追加
+  cellCount?: number; // 追加
 }
 
 export const useOdeSolver = ({
@@ -67,6 +113,9 @@ export const useOdeSolver = ({
   odeConfig,
   trajectoryStartPoint,
   updateTrigger = 0, // デフォルト値を追加
+  isFluctuationMode = false, // 追加
+  noiseIntensity = 2.0, // 追加
+  cellCount = 20, // 追加
 }: OdeSolverProps) => {
 
   const { xMin, xMax, yMin, yMax, tMax } = plotDomain;
@@ -215,45 +264,135 @@ export const useOdeSolver = ({
   }, [derivativesGrid.fixedPts, updateTrigger]); // updateTrigger を追加
 
 
-  const trajectoryPoints = useMemo(() => {
+  const trajectories = useMemo(() => {
     if (!trajectoryStartPoint) return null;
-    return rk4Solver(trajectoryStartPoint, parameters, tMax, dt);
-  }, [trajectoryStartPoint, parameters, tMax, dt, updateTrigger]); // updateTrigger を追加
+    if (isFluctuationMode) {
+      const paths: TimePoint[][] = [];
+      for (let i = 0; i < cellCount; i++) {
+        paths.push(eulerMaruyamaSolver(trajectoryStartPoint, parameters, tMax, dt, noiseIntensity));
+      }
+      return paths;
+    } else {
+      return [rk4Solver(trajectoryStartPoint, parameters, tMax, dt)];
+    }
+  }, [trajectoryStartPoint, parameters, tMax, dt, updateTrigger, isFluctuationMode, noiseIntensity, cellCount]);
 
-  const trajectoryData = useMemo<PlotlyData | null>(() => {
-    if (!trajectoryPoints) return null;
-    return {
-      type: 'scattergl',
-      x: trajectoryPoints.map(p => p.x),
-      y: trajectoryPoints.map(p => p.y),
-      mode: 'lines',
-      name: 'Trajectory',
-      line: { color: COLORS.trajectory, width: 2 },
-      hoverinfo: 'skip', // Or show t, x, y if desired
-    };
-  }, [trajectoryPoints, updateTrigger]); // updateTrigger を追加
+  const trajectoryData = useMemo<PlotlyData[] | null>(() => {
+    if (!trajectories) return null;
+
+    if (isFluctuationMode) {
+      return trajectories.map((path, idx) => ({
+        type: 'scattergl',
+        x: path.map(p => p.x),
+        y: path.map(p => p.y),
+        mode: 'lines',
+        name: `Cell ${idx + 1}`,
+        line: { color: COLORS.trajectory, width: 1 },
+        opacity: 0.4,
+        hoverinfo: 'skip',
+        showlegend: false,
+        legendgroup: 'Trajectory',
+      }));
+    } else {
+      // 決定論的モード: 軌跡の「速度」をカラーマップで視覚化
+      const path = trajectories[0];
+      
+      const speeds = path.map(p => {
+        const [dxdt, dydt] = odeModel(p.x, p.y, parameters);
+        return Math.sqrt(dxdt * dxdt + dydt * dydt);
+      });
+
+      // マーカーの間隔（点は重なりすぎないように2ステップ＝0.10秒おきに間引く）
+      const subsampleInterval = 2;
+      const subsampledX: number[] = [];
+      const subsampledY: number[] = [];
+      const subsampledSpeeds: number[] = [];
+      const subsampledTexts: string[] = [];
+
+      for (let i = 0; i < path.length; i += subsampleInterval) {
+        subsampledX.push(path[i].x);
+        subsampledY.push(path[i].y);
+        subsampledSpeeds.push(speeds[i]);
+        subsampledTexts.push(
+          `t: ${path[i].t.toFixed(1)}s<br>x: ${path[i].x.toFixed(2)}<br>y: ${path[i].y.toFixed(2)}<br>速度: ${speeds[i].toFixed(2)}`
+        );
+      }
+
+      return [
+        // 1. 軌跡の「線」自体
+        {
+          type: 'scattergl',
+          x: path.map(p => p.x),
+          y: path.map(p => p.y),
+          mode: 'lines',
+          name: 'Trajectory (Path)',
+          line: { color: COLORS.trajectory, width: 2 },
+          hoverinfo: 'skip',
+          legendgroup: 'Trajectory',
+          showlegend: true,
+        },
+        // 2. 速度を表現する「ドットマーカー」
+        {
+          type: 'scattergl',
+          x: subsampledX,
+          y: subsampledY,
+          mode: 'markers',
+          name: 'Speed (Markers)',
+          marker: {
+            size: 6,
+            color: subsampledSpeeds,
+            colorscale: 'Viridis', // 黄色＝高速、紫＝低速（安定点付近）
+            showscale: true,
+            colorbar: {
+              title: {
+                text: '速度',
+                font: { color: '#E2E8F0' }
+              },
+              thickness: 12,
+              len: 0.5,
+              y: 0.5,
+              yanchor: 'middle',
+              tickfont: { color: '#CBD5E0' }
+            }
+          },
+          text: subsampledTexts,
+          hoverinfo: 'text',
+          legendgroup: 'Trajectory',
+          showlegend: true,
+        }
+      ];
+    }
+  }, [trajectories, isFluctuationMode, parameters]);
 
   const timeCourseData = useMemo<PlotlyData[] | null>(() => {
-    if (!trajectoryPoints) return null;
-    return [
-      {
+    if (!trajectories) return null;
+    const data: PlotlyData[] = [];
+    trajectories.forEach((path, idx) => {
+      data.push({
         type: 'scattergl',
-        x: trajectoryPoints.map(p => p.t),
-        y: trajectoryPoints.map(p => p.x),
+        x: path.map(p => p.t),
+        y: path.map(p => p.x),
         mode: 'lines',
         name: 'x(t)',
-        line: { color: COLORS.xTimeCourse, width: 2 },
-      },
-      {
+        line: { color: COLORS.xTimeCourse, width: isFluctuationMode ? 1 : 2 },
+        opacity: isFluctuationMode ? 0.3 : 1.0,
+        legendgroup: 'x(t)',
+        showlegend: idx === 0,
+      });
+      data.push({
         type: 'scattergl',
-        x: trajectoryPoints.map(p => p.t),
-        y: trajectoryPoints.map(p => p.y),
+        x: path.map(p => p.t),
+        y: path.map(p => p.y),
         mode: 'lines',
         name: 'y(t)',
-        line: { color: COLORS.yTimeCourse, width: 2 },
-      },
-    ];
-  }, [trajectoryPoints, updateTrigger]); // updateTrigger を追加
+        line: { color: COLORS.yTimeCourse, width: isFluctuationMode ? 1 : 2 },
+        opacity: isFluctuationMode ? 0.3 : 1.0,
+        legendgroup: 'y(t)',
+        showlegend: idx === 0,
+      });
+    });
+    return data;
+  }, [trajectories, isFluctuationMode]);
 
   return {
     vectorFieldData,

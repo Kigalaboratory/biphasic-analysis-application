@@ -9,7 +9,7 @@ interface PhasePlanePlotProps {
   xNullclineData: PlotlyData | null;
   yNullclineData: PlotlyData | null;
   fixedPointsData: PlotlyData | null;
-  trajectoryData: PlotlyData | null;
+  trajectoryData: PlotlyData[] | PlotlyData | null;
   onClick: (point: TrajectoryPoint) => void;
   xDomain: [number, number];
   yDomain: [number, number];
@@ -34,7 +34,13 @@ export const PhasePlanePlot: React.FC<PhasePlanePlotProps> = ({
       if (xNullclineData) data.push(xNullclineData);
       if (yNullclineData) data.push(yNullclineData);
       if (fixedPointsData) data.push(fixedPointsData);
-      if (trajectoryData) data.push(trajectoryData);
+      if (trajectoryData) {
+        if (Array.isArray(trajectoryData)) {
+          data.push(...trajectoryData);
+        } else {
+          data.push(trajectoryData);
+        }
+      }
 
       const layout: Partial<PlotlyLayout> = {
         xaxis: { 
@@ -45,6 +51,7 @@ export const PhasePlanePlot: React.FC<PhasePlanePlotProps> = ({
           linecolor: '#CBD5E0', 
           tickfont: { color: '#CBD5E0' },
           fixedrange: true, // Prevents zoom/pan by default
+          constrain: 'domain', // 追加: 軸の範囲を[0,5]に固定し、はみ出た部分は余白にする
         },
         yaxis: { 
           title: { text: 'y', font: { color: '#CBD5E0' } }, 
@@ -54,6 +61,9 @@ export const PhasePlanePlot: React.FC<PhasePlanePlotProps> = ({
           linecolor: '#CBD5E0',
           tickfont: { color: '#CBD5E0' },
           fixedrange: true,
+          scaleanchor: 'x', // 追加: x軸のスケールに固定
+          scaleratio: 1,    // 追加: 比率を1:1に固定
+          constrain: 'domain', // 追加: 軸の範囲を固定
         },
         title: { // 追加
           text: 'Phase Plane - クリックで経時変化を表示',
@@ -82,12 +92,8 @@ export const PhasePlanePlot: React.FC<PhasePlanePlotProps> = ({
       Plotly.react(plotRef.current, data, layout, {responsive: true});
 
       // Handle click events for trajectories
-      // Use type assertion for 'on' method and eventData
       (plotRef.current as any).on('plotly_click', (eventData: any) => {
         if (eventData.points.length > 0) {
-          // Check if click is on an actual data point of a plot meant for interaction
-          // (e.g. not on a legend item or annotation)
-          // For simplicity, we assume any click on the plot area is valid.
           const point = eventData.points[0];
           const x = typeof point.x === 'number' ? point.x : parseFloat(String(point.x));
           const y = typeof point.y === 'number' ? point.y : parseFloat(String(point.y));
@@ -96,13 +102,23 @@ export const PhasePlanePlot: React.FC<PhasePlanePlotProps> = ({
           }
         }
       });
+
+      // 画面サイズの変更を検知してPlotlyを再描画（正方形サイズの再計算）
+      const resizeObserver = new ResizeObserver(() => {
+        if (plotRef.current) {
+          Plotly.Plots.resize(plotRef.current);
+        }
+      });
+      resizeObserver.observe(plotRef.current);
+
+      // Cleanup Plotly event listener and ResizeObserver
+      return () => {
+        resizeObserver.disconnect();
+        if (plotRef.current) {
+          Plotly.purge(plotRef.current);
+        }
+      };
     }
-    // Cleanup Plotly event listener
-    return () => {
-      if (plotRef.current) {
-        Plotly.purge(plotRef.current); // Cleans up the plot instance
-      }
-    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vectorFieldData, xNullclineData, yNullclineData, fixedPointsData, trajectoryData, xDomain, yDomain]); // onClick is stable due to useCallback
 

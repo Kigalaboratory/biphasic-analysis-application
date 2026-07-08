@@ -9,9 +9,15 @@ interface ParameterControlsProps {
   initialParameters: ParametersState;
   onParametersChange: (newParams: ParametersState) => void;
   onReset: () => void;
-  isRealtimeUpdateEnabled: boolean; // 追加
-  onToggleRealtimeUpdate: (enabled: boolean) => void; // 追加
-  onManualUpdate: (params: ParametersState) => void; // 追加
+  isRealtimeUpdateEnabled: boolean;
+  onToggleRealtimeUpdate: (enabled: boolean) => void;
+  onManualUpdate: (params: ParametersState) => void;
+  isFluctuationMode: boolean; // 追加
+  onToggleFluctuationMode: (enabled: boolean) => void; // 追加
+  noiseIntensity: number; // 追加
+  onChangeNoiseIntensity: (val: number) => void; // 追加
+  cellCount: number; // 追加
+  onChangeCellCount: (val: number) => void; // 追加
 }
 
 export const ParameterControls: React.FC<ParameterControlsProps> = ({
@@ -22,6 +28,12 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
   isRealtimeUpdateEnabled,
   onToggleRealtimeUpdate,
   onManualUpdate,
+  isFluctuationMode,
+  onToggleFluctuationMode,
+  noiseIntensity,
+  onChangeNoiseIntensity,
+  cellCount,
+  onChangeCellCount,
 }) => {
   const [localParameters, setLocalParameters] = useState<ParametersState>(parameters); // 追加
 
@@ -79,6 +91,51 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
           </div>
         </label>
       </div>
+
+      {/* ゆらぎモードトグルスイッチ */}
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-gray-300 text-lg">ゆらぎモード (SDE)</span>
+        <label htmlFor="fluctuation-toggle" className="flex items-center cursor-pointer">
+          <div className={"relative " + (isFluctuationMode ? 'is-checked' : '')}>
+            <input
+              type="checkbox"
+              id="fluctuation-toggle"
+              className="sr-only"
+              checked={isFluctuationMode}
+              onChange={(e) => onToggleFluctuationMode(e.target.checked)}
+            />
+            <div className="block bg-gray-600 w-14 h-8 rounded-full"></div>
+            <div className="dot absolute left-1 top-1 bg-white w-6 h-6 rounded-full transition"></div>
+          </div>
+        </label>
+      </div>
+
+      {/* ゆらぎモード時のパラメータスライダー */}
+      {isFluctuationMode && (
+        <div className="space-y-4 p-3 bg-gray-900/50 rounded-lg border border-gray-700">
+          <h3 className="text-sm font-semibold text-teal-400">ゆらぎの設定</h3>
+          <SliderInput
+            id="noiseIntensity"
+            label="ゆらぎの強さ (\sigma)"
+            description="ノイズの大きさ"
+            value={noiseIntensity}
+            min={0}
+            max={20}
+            step={0.1}
+            onChange={onChangeNoiseIntensity}
+          />
+          <SliderInput
+            id="cellCount"
+            label="シミュレーション細胞数"
+            description="同時に描画する細胞の数"
+            value={cellCount}
+            min={1}
+            max={50}
+            step={1}
+            onChange={onChangeCellCount}
+          />
+        </div>
+      )}
 
       {PARAMETER_DEFINITIONS.map((paramDef: Parameter) => (
         <SliderInput
