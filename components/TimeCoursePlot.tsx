@@ -24,12 +24,21 @@ export const TimeCoursePlot: React.FC<TimeCoursePlotProps> = ({ timeCourseData, 
           fixedrange: true,
         },
         yaxis: { 
-          title: { text: 'Concentration', font: { color: '#CBD5E0' } }, 
+          title: { text: 'Concentration (x, y)', font: { color: '#CBD5E0' } }, 
           gridcolor: '#4A5568', 
           linecolor: '#CBD5E0',
           tickfont: { color: '#CBD5E0' },
           fixedrange: true, // Often good to fix y-axis range or make it dynamic based on data
           // autorange: true, // Or set a fixed range if preferred
+        },
+        yaxis2: { // 追加: AHL濃度を表示するための右側Y軸
+          title: { text: 'AHL Concentration', font: { color: '#A020F0' } },
+          overlaying: 'y',
+          side: 'right',
+          gridcolor: '#4A5568', 
+          linecolor: '#A020F0',
+          tickfont: { color: '#A020F0' },
+          fixedrange: true,
         },
         title: { // 追加
           text: 'Time-Course',

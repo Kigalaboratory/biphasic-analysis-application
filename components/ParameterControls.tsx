@@ -18,6 +18,14 @@ interface ParameterControlsProps {
   onChangeNoiseIntensity: (val: number) => void; // 追加
   cellCount: number; // 追加
   onChangeCellCount: (val: number) => void; // 追加
+  isSdgMode: boolean; // 追加
+  onToggleSdgMode: (enabled: boolean) => void; // 追加
+  sdgCellDensity: number; // 追加
+  onChangeSdgCellDensity: (val: number) => void; // 追加
+  sdgAhlDegradation: number; // 追加
+  onChangeSdgAhlDegradation: (val: number) => void; // 追加
+  sdgLuxIStrength: number; // 追加
+  onChangeSdgLuxIStrength: (val: number) => void; // 追加
 }
 
 export const ParameterControls: React.FC<ParameterControlsProps> = ({
@@ -34,6 +42,14 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
   onChangeNoiseIntensity,
   cellCount,
   onChangeCellCount,
+  isSdgMode,
+  onToggleSdgMode,
+  sdgCellDensity,
+  onChangeSdgCellDensity,
+  sdgAhlDegradation,
+  onChangeSdgAhlDegradation,
+  sdgLuxIStrength,
+  onChangeSdgLuxIStrength,
 }) => {
   const [localParameters, setLocalParameters] = useState<ParametersState>(parameters); // 追加
 
@@ -133,6 +149,61 @@ export const ParameterControls: React.FC<ParameterControlsProps> = ({
             max={50}
             step={1}
             onChange={onChangeCellCount}
+          />
+        </div>
+      )}
+
+      {/* Diversity Generatorトグルスイッチ */}
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-gray-300 text-lg">Diversity Generator (SDG)</span>
+        <label htmlFor="sdg-toggle" className="flex items-center cursor-pointer">
+          <div className={"relative " + (isSdgMode ? 'is-checked' : '')}>
+            <input
+              type="checkbox"
+              id="sdg-toggle"
+              className="sr-only"
+              checked={isSdgMode}
+              onChange={(e) => onToggleSdgMode(e.target.checked)}
+            />
+            <div className="block bg-gray-600 w-14 h-8 rounded-full"></div>
+            <div className="dot absolute left-1 top-1 bg-white w-6 h-6 rounded-full transition"></div>
+          </div>
+        </label>
+      </div>
+
+      {/* SDGモード時のパラメータスライダー */}
+      {isSdgMode && (
+        <div className="space-y-4 p-3 bg-gray-900/50 rounded-lg border border-gray-700">
+          <h3 className="text-sm font-semibold text-teal-400">集団シグナリングの設定</h3>
+          <SliderInput
+            id="sdgCellDensity"
+            label="\rho"
+            description="細胞密度 (結合強度)"
+            value={sdgCellDensity}
+            min={0.1}
+            max={20.0}
+            step={0.1}
+            onChange={onChangeSdgCellDensity}
+          />
+          <SliderInput
+            id="sdgAhlDegradation"
+            label="d_Z"
+            description="AHL分解速度"
+            value={sdgAhlDegradation}
+            min={0.1}
+            max={5.0}
+            step={0.1}
+            onChange={onChangeSdgAhlDegradation}
+          />
+          <SliderInput
+            id="sdgLuxIStrength"
+            label="\alpha_{luxI}"
+            description="AHL合成活性"
+            value={sdgLuxIStrength}
+            min={0.1}
+            max={5.0}
+            step={0.1}
+            onChange={onChangeSdgLuxIStrength}
           />
         </div>
       )}

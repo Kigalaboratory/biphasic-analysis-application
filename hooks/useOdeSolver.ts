@@ -4,18 +4,34 @@ import type { ParametersState, TrajectoryPoint, TimePoint, PlotDomain, OdeConfig
 import { COLORS } from '../constants';
 
 // ODE model: dx/dt and dy/dt
-const odeModel = (x: number, y: number, params: ParametersState): [number, number] => {
+const odeModel = (
+  x: number,
+  y: number,
+  params: ParametersState,
+  ahl: number = 0,
+  isSdgMode: boolean = false
+): [number, number] => {
   const { alphaX, alphaY, Kdx, Kdy, nx, ny, dx, dy, Ix, Iy } = params;
 
   // Ensure Kdx and Kdy are not zero to avoid division by zero.
-  // The constants already define min Kdx/Kdy as 0.1, so this check is mostly for safety.
   const safeKdy = Math.max(Kdy, 1e-9);
   const safeKdx = Math.max(Kdx, 1e-9);
 
-  const dxdt = (alphaX / (1 + Math.pow(y / safeKdy, ny))) - dx * x + Ix;
-  const dydt = (alphaY / (1 + Math.pow(x / safeKdx, nx))) - dy * y + Iy;
-  
-  return [dxdt, dydt];
+  if (isSdgMode) {
+    // AHL (Z) によって活性化され、y (LacI) によって抑制されるプロモーター
+    const Kz = 30.0;
+    const nZ = 2.0;
+    const Z_term = Math.pow(ahl / Kz, nZ);
+    const y_term = Math.pow(y / safeKdy, ny);
+    
+    const dxdt = (alphaX * Z_term / (1 + y_term + Z_term)) - dx * x + Ix;
+    const dydt = (alphaY / (1 + Math.pow(x / safeKdx, nx))) - dy * y + Iy;
+    return [dxdt, dydt];
+  } else {
+    const dxdt = (alphaX / (1 + Math.pow(y / safeKdy, ny))) - dx * x + Ix;
+    const dydt = (alphaY / (1 + Math.pow(x / safeKdx, nx))) - dy * y + Iy;
+    return [dxdt, dydt];
+  }
 };
 
 // 4th Order Runge-Kutta (RK4) solver
@@ -96,6 +112,67 @@ const eulerMaruyamaSolver = (
   return results;
 };
 
+// coupled population solver for SDG Mode (SDE Euler-Maruyama)
+const sdgSolver = (
+  initial: TrajectoryPoint,
+  params: ParametersState,
+  tMax: number,
+  dt: number,
+  noiseIntensity: number,
+  cellCount: number,
+  cellDensity: number,
+  ahlDegradation: number,
+  luxIStrength: number
+): { cells: TimePoint[][]; ahl: number[] } => {
+  const P = params;
+  const N = cellCount;
+  
+  // 各細胞の初期配置に微小ノイズを加える
+  const cells: TimePoint[][] = Array.from({ length: N }, () => {
+    const noiseX = (Math.random() - 0.5) * 0.2;
+    const noiseY = (Math.random() - 0.5) * 0.2;
+    return [{ t: 0, x: Math.max(0, initial.x + noiseX), y: Math.max(0, initial.y + noiseY) }];
+  });
+  
+  // AHLの初期値は0
+  let Z = 0;
+  const ahlHistory: number[] = [Z];
+  
+  let t = 0;
+  const steps = Math.ceil(tMax / dt);
+  
+  for (let step = 0; step < steps; step++) {
+    const currentCells = cells.map(cell => cell[cell.length - 1]);
+    
+    // 集団の平均y（LacI/LuxI）を計算してAHL合成率に反映
+    const avgY = currentCells.reduce((sum, cell) => sum + cell.y, 0) / N;
+    
+    // AHLの時間発展: dZ/dt = cellDensity * luxIStrength * avgY - ahlDegradation * Z
+    const dZdt = cellDensity * luxIStrength * avgY - ahlDegradation * Z;
+    Z += dZdt * dt;
+    Z = Math.max(0, Z);
+    ahlHistory.push(Z);
+    
+    t += dt;
+    
+    // 各細胞の状態を更新 (SDE Euler-Maruyama)
+    for (let i = 0; i < N; i++) {
+      const cell = currentCells[i];
+      const [dxdt, dydt] = odeModel(cell.x, cell.y, P, Z, true);
+      
+      const dWx = boxMullerRandom();
+      const dWy = boxMullerRandom();
+      
+      const nextX = Math.max(0, cell.x + dxdt * dt + noiseIntensity * Math.sqrt(dt) * dWx);
+      const nextY = Math.max(0, cell.y + dydt * dt + noiseIntensity * Math.sqrt(dt) * dWy);
+      
+      cells[i].push({ t, x: nextX, y: nextY });
+    }
+  }
+  
+  return { cells, ahl: ahlHistory };
+};
+
 interface OdeSolverProps {
   parameters: ParametersState;
   plotDomain: PlotDomain;
@@ -105,6 +182,11 @@ interface OdeSolverProps {
   isFluctuationMode?: boolean; // 追加
   noiseIntensity?: number; // 追加
   cellCount?: number; // 追加
+  isSdgMode?: boolean; // 追加
+  sdgCellDensity?: number; // 追加
+  sdgAhlDegradation?: number; // 追加
+  sdgLuxIStrength?: number; // 追加
+  currentTimeStep?: number; // 追加
 }
 
 export const useOdeSolver = ({
@@ -116,10 +198,64 @@ export const useOdeSolver = ({
   isFluctuationMode = false, // 追加
   noiseIntensity = 2.0, // 追加
   cellCount = 20, // 追加
+  isSdgMode = false, // 追加
+  sdgCellDensity = 5.0, // 追加
+  sdgAhlDegradation = 1.0, // 追加
+  sdgLuxIStrength = 1.0, // 追加
+  currentTimeStep = 0, // 追加
 }: OdeSolverProps) => {
 
   const { xMin, xMax, yMin, yMax, tMax } = plotDomain;
   const { dt, vectorFieldGridDensity, nullclineGridDensity, fixedPointThreshold } = odeConfig;
+
+  // SDGシミュレーションおよび通常のシミュレーションの実行
+  const simulationResult = useMemo(() => {
+    if (!trajectoryStartPoint) return null;
+    if (isSdgMode) {
+      return sdgSolver(
+        trajectoryStartPoint,
+        parameters,
+        tMax,
+        dt,
+        noiseIntensity,
+        cellCount,
+        sdgCellDensity,
+        sdgAhlDegradation,
+        sdgLuxIStrength
+      );
+    } else if (isFluctuationMode) {
+      const paths: TimePoint[][] = [];
+      for (let i = 0; i < cellCount; i++) {
+        paths.push(eulerMaruyamaSolver(trajectoryStartPoint, parameters, tMax, dt, noiseIntensity));
+      }
+      return { cells: paths, ahl: [] };
+    } else {
+      return { cells: [rk4Solver(trajectoryStartPoint, parameters, tMax, dt)], ahl: [] };
+    }
+  }, [
+    trajectoryStartPoint,
+    parameters,
+    tMax,
+    dt,
+    updateTrigger,
+    isSdgMode,
+    isFluctuationMode,
+    noiseIntensity,
+    cellCount,
+    sdgCellDensity,
+    sdgAhlDegradation,
+    sdgLuxIStrength,
+  ]);
+
+  const trajectories = simulationResult ? simulationResult.cells : null;
+  const ahlHistory = simulationResult ? simulationResult.ahl : null;
+
+  // 現在の時間ステップに対応するAHL濃度
+  const currentAhl = useMemo(() => {
+    if (!isSdgMode || !ahlHistory || ahlHistory.length === 0) return 0;
+    const step = Math.min(currentTimeStep, ahlHistory.length - 1);
+    return ahlHistory[step];
+  }, [isSdgMode, ahlHistory, currentTimeStep]);
 
   const gridPoints = useMemo(() => {
     const xPoints: number[] = [];
@@ -141,7 +277,7 @@ export const useOdeSolver = ({
       const dxRow: number[] = [];
       const dyRow: number[] = [];
       gridPoints.xPoints.forEach((xVal: number) => {
-        const [dxdt, dydt] = odeModel(xVal, yVal, parameters);
+        const [dxdt, dydt] = odeModel(xVal, yVal, parameters, currentAhl, isSdgMode);
         dxRow.push(dxdt);
         dyRow.push(dydt);
         if (Math.abs(dxdt) < fixedPointThreshold && Math.abs(dydt) < fixedPointThreshold) {
@@ -152,7 +288,7 @@ export const useOdeSolver = ({
       dyDtGrid.push(dyRow);
     });
     return { dxDtGrid, dyDtGrid, fixedPts };
-  }, [gridPoints, parameters, fixedPointThreshold]);
+  }, [gridPoints, parameters, fixedPointThreshold, currentAhl, isSdgMode]);
 
 
   const vectorFieldData = useMemo<PlotlyData[] | null>(() => {
@@ -167,7 +303,7 @@ export const useOdeSolver = ({
       for (let j = 0; j < vectorFieldGridDensity; j++) {
         const x0 = xMin + (i / (vectorFieldGridDensity - 1)) * (xMax - xMin);
         const y0 = yMin + (j / (vectorFieldGridDensity - 1)) * (yMax - yMin);
-        const [dx_dt, dy_dt] = odeModel(x0, y0, parameters);
+        const [dx_dt, dy_dt] = odeModel(x0, y0, parameters, currentAhl, isSdgMode);
         
         const norm = Math.sqrt(dx_dt * dx_dt + dy_dt * dy_dt);
         if (norm === 0) continue; // ベクトルが0なら何も描画しない
@@ -207,7 +343,7 @@ export const useOdeSolver = ({
       hoverinfo: 'none',
       showlegend: false,
     }];
-  }, [parameters, xMin, xMax, yMin, yMax, vectorFieldGridDensity]);
+  }, [parameters, xMin, xMax, yMin, yMax, vectorFieldGridDensity, currentAhl, isSdgMode]);
 
   const xNullclineData = useMemo<PlotlyData | null>(() => {
     return {
@@ -264,23 +400,53 @@ export const useOdeSolver = ({
   }, [derivativesGrid.fixedPts, updateTrigger]); // updateTrigger を追加
 
 
-  const trajectories = useMemo(() => {
-    if (!trajectoryStartPoint) return null;
-    if (isFluctuationMode) {
-      const paths: TimePoint[][] = [];
-      for (let i = 0; i < cellCount; i++) {
-        paths.push(eulerMaruyamaSolver(trajectoryStartPoint, parameters, tMax, dt, noiseIntensity));
-      }
-      return paths;
-    } else {
-      return [rk4Solver(trajectoryStartPoint, parameters, tMax, dt)];
-    }
-  }, [trajectoryStartPoint, parameters, tMax, dt, updateTrigger, isFluctuationMode, noiseIntensity, cellCount]);
-
   const trajectoryData = useMemo<PlotlyData[] | null>(() => {
     if (!trajectories) return null;
 
-    if (isFluctuationMode) {
+    if (isSdgMode) {
+      const data: PlotlyData[] = [];
+      // 1. 各細胞の履歴軌跡（極めて細く薄い線）
+      trajectories.forEach((path, idx) => {
+        data.push({
+          type: 'scattergl',
+          x: path.map(p => p.x),
+          y: path.map(p => p.y),
+          mode: 'lines',
+          name: `Cell ${idx + 1} Path`,
+          line: { color: COLORS.trajectory, width: 0.5 },
+          opacity: 0.2,
+          hoverinfo: 'skip',
+          showlegend: false,
+          legendgroup: 'Trajectories',
+        });
+      });
+      
+      // 2. 現在の時間ステップにおける細胞の位置（強調されたドット）
+      const currentPoints = trajectories.map(path => {
+        const step = Math.min(currentTimeStep, path.length - 1);
+        return path[step];
+      });
+      
+      data.push({
+        type: 'scattergl',
+        x: currentPoints.map(p => p.x),
+        y: currentPoints.map(p => p.y),
+        mode: 'markers',
+        name: 'Cells (Current)',
+        marker: { 
+          color: '#00FF00', 
+          size: 8, 
+          symbol: 'circle', 
+          line: { color: '#FFFFFF', width: 1 } 
+        },
+        hoverinfo: 'text',
+        text: currentPoints.map((p, idx) => `Cell ${idx + 1}<br>x: ${p.x.toFixed(2)}<br>y: ${p.y.toFixed(2)}`),
+        legendgroup: 'Cells',
+        showlegend: true,
+      });
+      
+      return data;
+    } else if (isFluctuationMode) {
       return trajectories.map((path, idx) => ({
         type: 'scattergl',
         x: path.map(p => p.x),
@@ -362,11 +528,13 @@ export const useOdeSolver = ({
         }
       ];
     }
-  }, [trajectories, isFluctuationMode, parameters]);
+  }, [trajectories, isFluctuationMode, isSdgMode, currentTimeStep, parameters]);
 
   const timeCourseData = useMemo<PlotlyData[] | null>(() => {
     if (!trajectories) return null;
     const data: PlotlyData[] = [];
+    
+    // 1. 各細胞のx(t)とy(t)
     trajectories.forEach((path, idx) => {
       data.push({
         type: 'scattergl',
@@ -374,8 +542,8 @@ export const useOdeSolver = ({
         y: path.map(p => p.x),
         mode: 'lines',
         name: 'x(t)',
-        line: { color: COLORS.xTimeCourse, width: isFluctuationMode ? 1 : 2 },
-        opacity: isFluctuationMode ? 0.3 : 1.0,
+        line: { color: COLORS.xTimeCourse, width: (isFluctuationMode || isSdgMode) ? 1 : 2 },
+        opacity: (isFluctuationMode || isSdgMode) ? 0.2 : 1.0,
         legendgroup: 'x(t)',
         showlegend: idx === 0,
       });
@@ -385,14 +553,31 @@ export const useOdeSolver = ({
         y: path.map(p => p.y),
         mode: 'lines',
         name: 'y(t)',
-        line: { color: COLORS.yTimeCourse, width: isFluctuationMode ? 1 : 2 },
-        opacity: isFluctuationMode ? 0.3 : 1.0,
+        line: { color: COLORS.yTimeCourse, width: (isFluctuationMode || isSdgMode) ? 1 : 2 },
+        opacity: (isFluctuationMode || isSdgMode) ? 0.2 : 1.0,
         legendgroup: 'y(t)',
         showlegend: idx === 0,
       });
     });
+
+    // 2. SDGモードの場合、AHLの Z(t) を追加 (右側2軸目)
+    if (isSdgMode && ahlHistory && ahlHistory.length > 0) {
+      const times = Array.from({ length: ahlHistory.length }, (_, i) => i * dt);
+      data.push({
+        type: 'scattergl',
+        x: times,
+        y: ahlHistory,
+        mode: 'lines',
+        name: 'AHL Z(t)',
+        line: { color: COLORS.ahl, width: 3 },
+        yaxis: 'y2',
+        legendgroup: 'AHL',
+        showlegend: true,
+      });
+    }
+
     return data;
-  }, [trajectories, isFluctuationMode]);
+  }, [trajectories, isFluctuationMode, isSdgMode, ahlHistory, dt]);
 
   return {
     vectorFieldData,
@@ -401,5 +586,6 @@ export const useOdeSolver = ({
     fixedPointsData,
     trajectoryData,
     timeCourseData,
+    ahlHistory,
   };
 };

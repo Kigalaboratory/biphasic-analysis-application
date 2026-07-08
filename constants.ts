@@ -47,4 +47,5 @@ export const COLORS = {
   xTimeCourse: '#FFA500', // Orange
   yTimeCourse: '#00FFFF', // Cyan
   vectorField: '#CCCCCC', // Light gray for vector field arrows
+  ahl: '#A020F0', // 紫 (AHL)
 };

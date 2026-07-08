@@ -16,6 +16,49 @@ const App: React.FC = () => {
   const [isFluctuationMode, setIsFluctuationMode] = useState<boolean>(false); // 追加
   const [noiseIntensity, setNoiseIntensity] = useState<number>(2.0); // 追加
   const [cellCount, setCellCount] = useState<number>(20); // 追加
+  const [isSdgMode, setIsSdgMode] = useState<boolean>(false); // 追加
+  const [sdgCellDensity, setSdgCellDensity] = useState<number>(2.0); // 追加
+  const [sdgAhlDegradation, setSdgAhlDegradation] = useState<number>(1.0); // 追加
+  const [sdgLuxIStrength, setSdgLuxIStrength] = useState<number>(1.0); // 追加
+  const [currentTimeStep, setCurrentTimeStep] = useState<number>(0); // 追加
+  const [isPlaying, setIsPlaying] = useState<boolean>(false); // 追加
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(5); // 追加: 再生速度 (デフォルト5x)
+
+  // SDGモードのアニメーション再生
+  useEffect(() => {
+    let intervalId: NodeJS.Timeout;
+    if (isPlaying && isSdgMode) {
+      const totalSteps = Math.ceil(PLOT_DOMAIN.tMax / ODE_CONFIG.dt);
+      intervalId = setInterval(() => {
+        setCurrentTimeStep((prev) => {
+          if (prev >= totalSteps) {
+            return 0; // ループ再生
+          }
+          return Math.min(totalSteps, prev + playbackSpeed);
+        });
+      }, 50); // 50msごとにステップ更新
+    }
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [isPlaying, isSdgMode, playbackSpeed]);
+
+  // モード切り替え時や、クリックされたときに時間ステップをリセット
+  useEffect(() => {
+    setCurrentTimeStep(0);
+    setIsPlaying(false);
+  }, [isSdgMode, trajectoryStartPoint]);
+
+  // SDGモードの切り替えハンドラー。Hill係数を自動で調整する
+  const handleToggleSdgMode = useCallback((enabled: boolean) => {
+    setIsSdgMode(enabled);
+    setParameters(prev => ({
+      ...prev,
+      nx: enabled ? 4.0 : 8.0,
+      ny: enabled ? 4.0 : 8.0,
+    }));
+    setUpdateTrigger(prev => prev + 1); // グラフの再描画をトリガー
+  }, []);
 
   const handleParametersChange = useCallback((newParams: ParametersState) => {
     // リアルタイム更新が有効な場合のみ、Appのparameters stateを更新
@@ -46,6 +89,7 @@ const App: React.FC = () => {
     fixedPointsData,
     trajectoryData,
     timeCourseData,
+    ahlHistory,
   } = useOdeSolver({
     parameters,
     plotDomain: PLOT_DOMAIN,
@@ -55,6 +99,11 @@ const App: React.FC = () => {
     isFluctuationMode, // 追加
     noiseIntensity, // 追加
     cellCount, // 追加
+    isSdgMode, // 追加
+    sdgCellDensity, // 追加
+    sdgAhlDegradation, // 追加
+    sdgLuxIStrength, // 追加
+    currentTimeStep, // 追加
   });
 
   const formulaRef1 = useRef<HTMLDivElement>(null);
@@ -120,26 +169,103 @@ const App: React.FC = () => {
             isRealtimeUpdateEnabled={isRealtimeUpdateEnabled}
             onToggleRealtimeUpdate={setIsRealtimeUpdateEnabled}
             onManualUpdate={handleManualUpdate}
-            isFluctuationMode={isFluctuationMode} // 追加
-            onToggleFluctuationMode={setIsFluctuationMode} // 追加
-            noiseIntensity={noiseIntensity} // 追加
-            onChangeNoiseIntensity={setNoiseIntensity} // 追加
-            cellCount={cellCount} // 追加
-            onChangeCellCount={setCellCount} // 追加
+            isFluctuationMode={isFluctuationMode}
+            onToggleFluctuationMode={setIsFluctuationMode}
+            noiseIntensity={noiseIntensity}
+            onChangeNoiseIntensity={setNoiseIntensity}
+            cellCount={cellCount}
+            onChangeCellCount={setCellCount}
+            isSdgMode={isSdgMode} // 追加
+            onToggleSdgMode={handleToggleSdgMode} // 追加
+            sdgCellDensity={sdgCellDensity} // 追加
+            onChangeSdgCellDensity={setSdgCellDensity} // 追加
+            sdgAhlDegradation={sdgAhlDegradation} // 追加
+            onChangeSdgAhlDegradation={setSdgAhlDegradation} // 追加
+            sdgLuxIStrength={sdgLuxIStrength} // 追加
+            onChangeSdgLuxIStrength={setSdgLuxIStrength} // 追加
           />
         </div>
-        <div className="w-1/3 bg-gray-800 p-2 rounded-lg shadow-inner min-h-0 flex flex-col items-center justify-center">
-          <PhasePlanePlot
-            vectorFieldData={vectorFieldData}
-            xNullclineData={xNullclineData}
-            yNullclineData={yNullclineData}
-            fixedPointsData={fixedPointsData}
-            trajectoryData={trajectoryData}
-            onClick={handlePhasePlaneClick}
-            xDomain={[PLOT_DOMAIN.xMin, PLOT_DOMAIN.xMax]}
-            yDomain={[PLOT_DOMAIN.yMin, PLOT_DOMAIN.yMax]}
-          />
+        
+        <div className="w-1/3 flex flex-col space-y-4">
+          <div className="flex-1 bg-gray-800 p-2 rounded-lg shadow-inner min-h-0 flex items-center justify-center">
+            <PhasePlanePlot
+              vectorFieldData={vectorFieldData}
+              xNullclineData={xNullclineData}
+              yNullclineData={yNullclineData}
+              fixedPointsData={fixedPointsData}
+              trajectoryData={trajectoryData}
+              onClick={handlePhasePlaneClick}
+              xDomain={[PLOT_DOMAIN.xMin, PLOT_DOMAIN.xMax]}
+              yDomain={[PLOT_DOMAIN.yMin, PLOT_DOMAIN.yMax]}
+            />
+          </div>
+
+          {/* SDG再生コントロールパネル */}
+          {isSdgMode && trajectoryStartPoint && (
+            <div className="bg-gray-800 p-3 rounded-lg shadow-md border border-gray-700 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <button
+                    onClick={() => setIsPlaying(!isPlaying)}
+                    className="px-4 py-2 bg-teal-500 hover:bg-teal-600 active:bg-teal-700 text-white font-bold rounded-lg transition-colors flex items-center space-x-2"
+                  >
+                    {isPlaying ? (
+                      <>
+                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                        <span>一時停止</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <span>再生</span>
+                      </>
+                    )}
+                  </button>
+                  
+                  {/* 再生速度調整用ドロップダウン */}
+                  <div className="flex items-center space-x-1.5 bg-gray-750 px-2 py-1 rounded border border-gray-700">
+                    <span className="text-xs text-gray-400">速度:</span>
+                    <select
+                      value={playbackSpeed}
+                      onChange={(e) => setPlaybackSpeed(parseInt(e.target.value))}
+                      className="bg-gray-800 text-gray-200 text-xs rounded border border-gray-650 focus:outline-none focus:border-teal-500 cursor-pointer"
+                    >
+                      <option value={1}>1x</option>
+                      <option value={2}>2x</option>
+                      <option value={5}>5x (標準)</option>
+                      <option value={10}>10x</option>
+                      <option value={20}>20x</option>
+                    </select>
+                  </div>
+                </div>
+                
+                <div className="flex flex-col items-end text-xs text-gray-300 space-y-0.5">
+                  <div>
+                    時間: <span className="text-teal-400 font-semibold">{(currentTimeStep * ODE_CONFIG.dt).toFixed(2)}s</span> / {PLOT_DOMAIN.tMax.toFixed(1)}s
+                  </div>
+                  <div>
+                    AHL (Z): <span className="text-purple-400 font-semibold">{(ahlHistory?.[currentTimeStep] || 0).toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="flex items-center space-x-3">
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.ceil(PLOT_DOMAIN.tMax / ODE_CONFIG.dt)}
+                  value={currentTimeStep}
+                  onChange={(e) => {
+                    setIsPlaying(false);
+                    setCurrentTimeStep(parseInt(e.target.value));
+                  }}
+                  className="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-teal-500"
+                />
+              </div>
+            </div>
+          )}
         </div>
+
         <div className="flex-1 bg-gray-800 p-2 rounded-lg shadow-inner min-h-0 flex flex-col items-center justify-center">
           <TimeCoursePlot
             timeCourseData={timeCourseData}
